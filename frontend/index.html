@@ -1,0 +1,362 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SettlementGuard | Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+<div class="sidebar">
+    <div class="brand">
+        <h2>🛡️ SettlementGuard</h2>
+        <small>TRADE. SETTLE. RECONCILE.</small>
+    </div>
+
+    <nav>
+        <a class="active" href="#">▦ Dashboard</a>
+        <a href="#trades">▤ All Trades</a>
+        <a href="#settlement">◉ Settlement</a>
+        <a href="#analytics">▥ Analytics</a>
+        <a href="#audit">▧ Audit Logs</a>
+        <a href="profile.html">👤 My Profile</a>
+    </nav>
+
+    <div class="sidebar-bottom">
+        <p>v1.1.0</p>
+        <small>Secure • Reliable • Transparent</small>
+        <button class="logout-btn" onclick="logout()">↪ Logout</button>
+    </div>
+</div>
+
+<main class="main-content">
+
+    <header class="top-header">
+        <div>
+            <h1>Dashboard Overview</h1>
+            <p>Your financial trade settlement workspace</p>
+        </div>
+
+        <div class="header-actions">
+            <input type="search" id="tradeSearch" placeholder="Search trades...">
+            <span class="notification-icon">🔔</span>
+            <a href="profile.html" class="user-link">👤 My Profile</a>
+        </div>
+    </header>
+
+    <section class="welcome-banner">
+        <div>
+            <span class="welcome-label">SETTLEMENTGUARD OVERVIEW</span>
+            <h1>Welcome back!</h1>
+            <p>Manage, monitor and reconcile your trades with confidence.</p>
+            <span id="currentDate"></span>
+        </div>
+        <div class="welcome-icon">📈</div>
+    </section>
+
+    <!-- STATISTICS -->
+    <section class="stats">
+        <div class="stat-card blue-card">
+            <span>📊</span>
+            <p>Total Trades</p>
+            <h2 id="totalTrades">0</h2>
+            <small>All recorded trades</small>
+        </div>
+
+        <div class="stat-card green-card">
+            <span>✓</span>
+            <p>Matched Trades</p>
+            <h2 id="matchedTrades">0</h2>
+            <small>Successfully matched</small>
+        </div>
+
+        <div class="stat-card orange-card">
+            <span>⚠</span>
+            <p>Mismatched Trades</p>
+            <h2 id="mismatchedTrades">0</h2>
+            <small>Require attention</small>
+        </div>
+
+        <div class="stat-card purple-card">
+            <span>◉</span>
+            <p>Settled Trades</p>
+            <h2 id="settledTrades">0</h2>
+            <small>Completed settlements</small>
+        </div>
+    </section>
+
+    <!-- CHARTS -->
+    <section class="analytics-grid" id="analytics">
+
+        <div class="dashboard-panel chart-panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Trade Overview</h2>
+                    <p>Trade quantity by stock</p>
+                </div>
+                <span class="panel-tag">LIVE DATA</span>
+            </div>
+            <canvas id="tradeChart"></canvas>
+        </div>
+
+        <div class="dashboard-panel chart-panel" id="settlement">
+            <div class="panel-heading">
+                <div>
+                    <h2>Trade Status Distribution</h2>
+                    <p>Current trade breakdown</p>
+                </div>
+            </div>
+            <canvas id="statusChart"></canvas>
+        </div>
+
+    </section>
+
+    <!-- QUICK ACTIONS -->
+    <section class="dashboard-panel quick-actions">
+        <div>
+            <h2>Quick Actions</h2>
+            <p>Manage your settlement workflow</p>
+        </div>
+
+        <div class="action-buttons">
+            <button class="add-btn" onclick="openTradeForm()">＋ Add New Trade</button>
+            <button class="secondary-btn"
+                onclick="document.getElementById('audit').scrollIntoView({behavior:'smooth'})">
+                ▤ View Audit Logs
+            </button>
+            <button class="secondary-btn" onclick="window.print()">
+                ⇩ Download / Print Report
+            </button>
+        </div>
+    </section>
+
+    <!-- RECENT TRADES -->
+    <section class="table-section" id="trades">
+        <div class="panel-heading">
+            <div>
+                <h2>Recent Trades</h2>
+                <p>Monitor your latest trade transactions</p>
+            </div>
+            <button class="add-btn" onclick="openTradeForm()">+ New Trade</button>
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Trade ID</th>
+                        <th>Buyer</th>
+                        <th>Seller</th>
+                        <th>Stock</th>
+                        <th>Quantity</th>
+                        <th>Price</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="tradeTable">
+                    <tr><td colspan="8">Loading trades...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- AUDIT LOGS -->
+    <section class="table-section" id="audit">
+        <div class="panel-heading">
+            <div>
+                <h2>Activity & Audit Logs</h2>
+                <p>Track important settlement activities</p>
+            </div>
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Log ID</th>
+                        <th>Trade ID</th>
+                        <th>Action</th>
+                        <th>Details</th>
+                        <th>Date & Time</th>
+                    </tr>
+                </thead>
+                <tbody id="auditTable">
+                    <tr><td colspan="5">Loading audit logs...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ADD TRADE FORM -->
+    <section class="trade-form" id="tradeForm">
+        <h2>＋ Add New Trade</h2>
+
+        <form id="newTradeForm">
+            <input id="buyer" type="text" placeholder="Buyer Name" required>
+            <input id="seller" type="text" placeholder="Seller Name" required>
+            <input id="stock" type="text" placeholder="Stock Name" required>
+            <input id="buyerQty" type="number" placeholder="Buyer Quantity" min="1" required>
+            <input id="sellerQty" type="number" placeholder="Seller Quantity" min="1" required>
+            <input id="buyerPrice" type="number" step="0.01" placeholder="Buyer Price" min="0" required>
+            <input id="sellerPrice" type="number" step="0.01" placeholder="Seller Price" min="0" required>
+
+            <button type="submit">Save Trade</button>
+            <button type="button" onclick="closeTradeForm()">Cancel</button>
+        </form>
+    </section>
+
+    <footer class="dashboard-footer">
+        SettlementGuard © 2026 | Financial Trade Management System
+    </footer>
+
+</main>
+
+<!-- MAIN JAVASCRIPT -->
+<script src="script.js"></script>
+
+<!-- CHARTS AND DATE -->
+<script>
+    document.getElementById("currentDate").textContent =
+        new Date().toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "long",
+            year: "numeric"
+        });
+
+    async function loadCharts() {
+        const token = localStorage.getItem("access_token");
+        if (!token) return;
+
+        try {
+            const response = await fetch(
+                "http://127.0.0.1:8001/api/trades",
+                {
+                    headers: {
+                        "Authorization": "Bearer " + token
+                    }
+                }
+            );
+
+            if (!response.ok) return;
+
+            const trades = await response.json();
+
+            // Destroy previous charts before refreshing
+            if (window.tradeChartInstance) {
+                window.tradeChartInstance.destroy();
+            }
+
+            if (window.statusChartInstance) {
+                window.statusChartInstance.destroy();
+            }
+
+            // Collect stock quantities
+            const stockData = {};
+
+            trades.forEach(trade => {
+                const stock = trade.stock_name || "Unknown";
+
+                stockData[stock] =
+                    (stockData[stock] || 0) +
+                    Number(trade.buyer_quantity || 0);
+            });
+
+            // LINE CHART
+            window.tradeChartInstance = new Chart(
+                document.getElementById("tradeChart"),
+                {
+                    type: "line",
+                    data: {
+                        labels: Object.keys(stockData),
+                        datasets: [{
+                            label: "Buyer Quantity",
+                            data: Object.values(stockData),
+                            borderColor: "#08a9ff",
+                            backgroundColor: "rgba(8,169,255,0.15)",
+                            fill: true,
+                            tension: 0.4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                labels: { color: "#d8e7ff" }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                ticks: { color: "#a9bad5" }
+                            },
+                            y: {
+                                beginAtZero: true,
+                                ticks: { color: "#a9bad5" }
+                            }
+                        }
+                    }
+                }
+            );
+
+            // STATUS COUNTS
+            const matched = trades.filter(
+                t => t.trade_status === "MATCHED"
+            ).length;
+
+            const mismatched = trades.filter(
+                t => t.trade_status === "MISMATCHED"
+            ).length;
+
+            const pending = trades.length - matched - mismatched;
+
+            // DOUGHNUT CHART
+            window.statusChartInstance = new Chart(
+                document.getElementById("statusChart"),
+                {
+                    type: "doughnut",
+                    data: {
+                        labels: ["Matched", "Mismatched", "Pending"],
+                        datasets: [{
+                            data: [matched, mismatched, pending],
+                            backgroundColor: [
+                                "#00d995",
+                                "#ff8a27",
+                                "#8b5cf6"
+                            ],
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: "bottom",
+                                labels: {
+                                    color: "#d8e7ff",
+                                    padding: 18
+                                }
+                            }
+                        }
+                    }
+                }
+            );
+
+        } catch (error) {
+            console.error("Chart loading error:", error);
+        }
+    }
+
+    // Allow script.js to refresh charts after trade changes
+    window.loadCharts = loadCharts;
+
+    // Initial chart load
+    loadCharts();
+</script>
+
+</body>
+</html>

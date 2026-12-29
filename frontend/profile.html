@@ -1,0 +1,81 @@
+ 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Profile | SettlementGuard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <aside class="sidebar">
+            <h2>🛡️ SettlementGuard</h2>
+            <nav>
+                <a href="index.html">Dashboard</a>
+                <a href="profile.html" class="active">My Profile</a>
+            </nav>
+            <button onclick="logout()">Logout</button>
+        </aside>
+
+        <main class="main-content">
+            <h1>My Profile</h1>
+            <p>Account information</p>
+
+            <div class="profile-card">
+                <div class="profile-avatar">👤</div>
+                <div class="profile-info">
+                    <h2 id="profileName">Loading...</h2>
+                    <p id="profileEmail"></p>
+                    <p id="profileId"></p>
+                    <p id="profileDate"></p>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const API = "http://127.0.0.1:8000";
+        const token = localStorage.getItem("access_token");
+
+        function logout() {
+            localStorage.removeItem("access_token");
+            localStorage.removeItem("full_name");
+            window.location.href = "login.html";
+        }
+
+        async function loadProfile() {
+            if (!token) {
+                window.location.href = "login.html";
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API}/api/profile`, {
+                    headers: {
+                        "Authorization": `Bearer ${token}`
+                    }
+                });
+
+                if (!response.ok) {
+                    if (response.status === 401) logout();
+                    throw new Error("Unable to load profile");
+                }
+
+                const user = await response.json();
+
+                document.getElementById("profileName").textContent = user.full_name;
+                document.getElementById("profileEmail").textContent = user.email;
+                document.getElementById("profileId").textContent = `User ID: ${user.user_id}`;
+                document.getElementById("profileDate").textContent =
+                    `Joined: ${new Date(user.created_at).toLocaleDateString()}`;
+
+            } catch (error) {
+                document.getElementById("profileName").textContent = error.message;
+            }
+        }
+
+        loadProfile();
+    </script>
+</body>
+</html>
