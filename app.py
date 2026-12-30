@@ -174,8 +174,8 @@ class ResetPasswordData(BaseModel):
 # EMAIL OTP
 
 def send_otp_email(receiver_email, otp):
-    sender_email = os.getenv("SMTP_EMAIL")
-    sender_password = os.getenv("SMTP_APP_PASSWORD")
+    sender_email = os.getenv("dariyasohailfarooq2001@gmail.com")
+    sender_password = os.getenv("dariya@.786")
 
     if not sender_email or not sender_password:
         raise RuntimeError("SMTP email configuration is missing")
