@@ -7,10 +7,13 @@ from pwdlib import PasswordHash
 from jose import jwt, JWTError
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
+from psycopg2.extras import RealDictCursor
+
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from email.message import EmailMessage
-import mysql.connector
+from database.db_connection import get_connection as db_connect
+
 import os
 import re
 import secrets
@@ -18,63 +21,103 @@ import smtplib
 import ssl
 
 
+# =====================================================
+# APPLICATION CONFIGURATION
+# =====================================================
+
 app = FastAPI(
     title="SettlementGuard",
     description="Financial Trade Settlement and Reconciliation System",
-    version="1.4.0"
+    version="1.5.0"
 )
+
+
+# =====================================================
+# CORS CONFIGURATION
+# =====================================================
+
+frontend_origins = os.getenv(
+    "FRONTEND_ORIGINS",
+    "http://127.0.0.1:5500,http://localhost:5500"
+)
+
+allowed_origins = [
+    origin.strip()
+    for origin in frontend_origins.split(",")
+    if origin.strip()
+]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:5500",
-        "http://localhost:5500"
-    ],
+    allow_origins=allowed_origins,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"]
 )
 
 
-# CONFIGURATION
+# =====================================================
+# SECURITY CONFIGURATION
+# =====================================================
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
+
 ALGORITHM = "HS256"
 
 if not SECRET_KEY:
-    raise RuntimeError("JWT_SECRET_KEY environment variable is missing")
+    raise RuntimeError(
+        "JWT_SECRET_KEY environment variable is missing"
+    )
 
 password_hash = PasswordHash.recommended()
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+# =====================================================
 # DATABASE CONNECTION
+# =====================================================
 
 def get_connection():
-    return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password=os.getenv("MYSQL_PASSWORD"),
-        database="settlementguard"
-    )
+
+    connection = db_connect()
+
+    if connection is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Database connection failed"
+        )
+
+    return connection
 
 
+# =====================================================
 # JWT SECURITY
+# =====================================================
 
 def create_access_token(user_id):
+
     payload = {
         "user_id": user_id,
         "exp": datetime.now(timezone.utc) + timedelta(hours=2)
     }
 
-    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode(
+        payload,
+        SECRET_KEY,
+        algorithm=ALGORITHM
+    )
 
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)
 ):
+
     if credentials is None:
-        raise HTTPException(401, "Please login first")
+        raise HTTPException(
+            status_code=401,
+            detail="Please login first"
+        )
 
     try:
         payload = jwt.decode(
@@ -84,12 +127,18 @@ def get_current_user(
         )
 
         if payload.get("purpose") == "password_reset":
-            raise HTTPException(401, "Please use your login token")
+            raise HTTPException(
+                status_code=401,
+                detail="Please use your login token"
+            )
 
         user_id = payload.get("user_id")
 
         if user_id is None:
-            raise HTTPException(401, "Invalid token")
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid token"
+            )
 
         return int(user_id)
 
@@ -97,91 +146,183 @@ def get_current_user(
         raise
 
     except (JWTError, TypeError, ValueError):
-        raise HTTPException(401, "Invalid or expired token")
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token"
+        )
 
 
-# HELPERS
+# =====================================================
+# HELPER FUNCTIONS
+# =====================================================
 
 def create_audit_log(cursor, trade_id, action, details):
+
     cursor.execute("""
-        INSERT INTO audit_logs (trade_id, action, details)
+        INSERT INTO audit_logs (
+            trade_id,
+            action,
+            details
+        )
         VALUES (%s, %s, %s)
-    """, (trade_id, action, details[:255]))
+    """, (
+        trade_id,
+        action,
+        details[:255]
+    ))
 
 
 def validate_email(email):
-    return bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email))
+
+    return bool(
+        re.match(
+            r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+            email
+        )
+    )
 
 
 def validate_password(password):
+
     if len(password) < 8:
-        raise HTTPException(400, "Password must contain at least 8 characters")
+        raise HTTPException(
+            400,
+            "Password must contain at least 8 characters"
+        )
 
     if not re.search(r"[A-Z]", password):
-        raise HTTPException(400, "Password needs an uppercase letter")
+        raise HTTPException(
+            400,
+            "Password needs an uppercase letter"
+        )
 
     if not re.search(r"[a-z]", password):
-        raise HTTPException(400, "Password needs a lowercase letter")
+        raise HTTPException(
+            400,
+            "Password needs a lowercase letter"
+        )
 
     if not re.search(r"[0-9]", password):
-        raise HTTPException(400, "Password needs a number")
+        raise HTTPException(
+            400,
+            "Password needs a number"
+        )
 
     if not re.search(r"[^A-Za-z0-9]", password):
-        raise HTTPException(400, "Password needs a special character")
+        raise HTTPException(
+            400,
+            "Password needs a special character"
+        )
 
 
+# =====================================================
 # REQUEST MODELS
+# =====================================================
 
 class SignupData(BaseModel):
-    full_name: str = Field(min_length=2, max_length=100)
+
+    full_name: str = Field(
+        min_length=2,
+        max_length=100
+    )
+
     email: str
-    password: str = Field(min_length=8, max_length=128)
+
+    password: str = Field(
+        min_length=8,
+        max_length=128
+    )
 
 
 class LoginData(BaseModel):
+
     email: str
     password: str
 
 
 class GoogleLoginData(BaseModel):
+
     credential: str
 
 
 class TradeData(BaseModel):
-    buyer_name: str = Field(min_length=1, max_length=100)
-    seller_name: str = Field(min_length=1, max_length=100)
-    stock_name: str = Field(min_length=1, max_length=50)
+
+    buyer_name: str = Field(
+        min_length=1,
+        max_length=100
+    )
+
+    seller_name: str = Field(
+        min_length=1,
+        max_length=100
+    )
+
+    stock_name: str = Field(
+        min_length=1,
+        max_length=50
+    )
+
     buyer_quantity: int = Field(gt=0)
     seller_quantity: int = Field(gt=0)
-    buyer_price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
-    seller_price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+
+    buyer_price: Decimal = Field(
+        gt=0,
+        max_digits=10,
+        decimal_places=2
+    )
+
+    seller_price: Decimal = Field(
+        gt=0,
+        max_digits=10,
+        decimal_places=2
+    )
 
 
 class ForgotPasswordData(BaseModel):
+
     email: str
 
 
 class VerifyOTPData(BaseModel):
+
     email: str
-    otp: str = Field(min_length=6, max_length=6)
+
+    otp: str = Field(
+        min_length=6,
+        max_length=6
+    )
 
 
 class ResetPasswordData(BaseModel):
+
     reset_token: str
-    new_password: str = Field(min_length=8, max_length=128)
+
+    new_password: str = Field(
+        min_length=8,
+        max_length=128
+    )
 
 
-# EMAIL OTP
+# =====================================================
+# EMAIL OTP CONFIGURATION
+# =====================================================
 
 def send_otp_email(receiver_email, otp):
-    sender_email = os.getenv("dariyasohailfarooq2001@gmail.com")
-    sender_password = os.getenv("dariya@.786")
+
+    sender_email = os.getenv("SMTP_EMAIL")
+    sender_password = os.getenv("SMTP_APP_PASSWORD")
 
     if not sender_email or not sender_password:
-        raise RuntimeError("SMTP email configuration is missing")
+        raise RuntimeError(
+            "SMTP email configuration is missing"
+        )
 
     message = EmailMessage()
-    message["Subject"] = "SettlementGuard - Password Reset OTP"
+
+    message["Subject"] = (
+        "SettlementGuard - Password Reset OTP"
+    )
+
     message["From"] = sender_email
     message["To"] = receiver_email
 
@@ -208,11 +349,18 @@ SettlementGuard Security Team
         context=context,
         timeout=20
     ) as server:
-        server.login(sender_email, sender_password.replace(" ", ""))
+
+        server.login(
+            sender_email,
+            sender_password.replace(" ", "")
+        )
+
         server.send_message(message)
 
 
+# =====================================================
 # SIGNUP
+# =====================================================
 
 @app.post("/api/signup")
 def signup(data: SignupData):
@@ -220,12 +368,16 @@ def signup(data: SignupData):
     validate_password(data.password)
 
     if not validate_email(data.email):
-        raise HTTPException(400, "Enter a valid email address")
+        raise HTTPException(
+            400,
+            "Enter a valid email address"
+        )
 
     connection = get_connection()
     cursor = connection.cursor()
 
     try:
+
         email = data.email.strip().lower()
 
         cursor.execute(
@@ -234,21 +386,32 @@ def signup(data: SignupData):
         )
 
         if cursor.fetchone():
-            raise HTTPException(409, "Email already registered")
+            raise HTTPException(
+                409,
+                "Email already registered"
+            )
 
-        hashed_password = password_hash.hash(data.password)
+        hashed_password = password_hash.hash(
+            data.password
+        )
 
         cursor.execute("""
-            INSERT INTO users (full_name, email, password_hash)
+            INSERT INTO users (
+                full_name,
+                email,
+                password_hash
+            )
             VALUES (%s, %s, %s)
+            RETURNING user_id
         """, (
             data.full_name.strip(),
             email,
             hashed_password
         ))
 
+        user_id = cursor.fetchone()[0]
+
         connection.commit()
-        user_id = cursor.lastrowid
 
         return {
             "message": "Account created successfully",
@@ -266,15 +429,21 @@ def signup(data: SignupData):
         connection.close()
 
 
+# =====================================================
 # LOGIN
+# =====================================================
 
 @app.post("/api/login")
 def login(data: LoginData):
 
     connection = get_connection()
-    cursor = connection.cursor(dictionary=True)
+
+    cursor = connection.cursor(
+        cursor_factory=RealDictCursor
+    )
 
     try:
+
         cursor.execute(
             "SELECT * FROM users WHERE email = %s",
             (data.email.strip().lower(),)
@@ -286,11 +455,17 @@ def login(data: LoginData):
             data.password,
             user["password_hash"]
         ):
-            raise HTTPException(401, "Invalid email or password")
+
+            raise HTTPException(
+                401,
+                "Invalid email or password"
+            )
 
         return {
             "message": "Login successful",
-            "access_token": create_access_token(user["user_id"]),
+            "access_token": create_access_token(
+                user["user_id"]
+            ),
             "token_type": "bearer",
             "full_name": user["full_name"]
         }
@@ -300,64 +475,99 @@ def login(data: LoginData):
         connection.close()
 
 
+# =====================================================
 # GOOGLE SIGN-IN
+# =====================================================
 
 @app.post("/api/google-login")
 def google_login(data: GoogleLoginData):
 
     if not GOOGLE_CLIENT_ID:
-        raise HTTPException(500, "Google Client ID is not configured")
+        raise HTTPException(
+            500,
+            "Google Client ID is not configured"
+        )
 
     try:
+
         google_user = google_id_token.verify_oauth2_token(
             data.credential,
             google_requests.Request(),
             GOOGLE_CLIENT_ID
         )
 
-        email = google_user.get("email", "").strip().lower()
-        full_name = google_user.get("name", "Google User")
-        email_verified = google_user.get("email_verified", False)
+        email = google_user.get(
+            "email", ""
+        ).strip().lower()
+
+        full_name = google_user.get(
+            "name", "Google User"
+        )
+
+        email_verified = google_user.get(
+            "email_verified", False
+        )
 
         if not email or not email_verified:
-            raise HTTPException(401, "Google email is not verified")
+            raise HTTPException(
+                401,
+                "Google email is not verified"
+            )
 
     except ValueError:
-        raise HTTPException(401, "Invalid Google authentication")
+        raise HTTPException(
+            401,
+            "Invalid Google authentication"
+        )
 
     connection = get_connection()
-    cursor = connection.cursor(dictionary=True)
+
+    cursor = connection.cursor(
+        cursor_factory=RealDictCursor
+    )
 
     try:
+
         cursor.execute(
-            "SELECT user_id, full_name, email FROM users WHERE email = %s",
+            """
+            SELECT user_id, full_name, email
+            FROM users
+            WHERE email = %s
+            """,
             (email,)
         )
 
         user = cursor.fetchone()
 
         if not user:
+
             unusable_password = password_hash.hash(
                 secrets.token_urlsafe(48)
             )
 
             cursor.execute("""
-                INSERT INTO users (full_name, email, password_hash)
+                INSERT INTO users (
+                    full_name,
+                    email,
+                    password_hash
+                )
                 VALUES (%s, %s, %s)
+                RETURNING user_id
             """, (
                 full_name[:100],
                 email,
                 unusable_password
             ))
 
-            connection.commit()
-
-            user_id = cursor.lastrowid
-            account_name = full_name
+            user_id = cursor.fetchone()["user_id"]
+            account_name = full_name[:100]
 
         else:
+
             user_id = user["user_id"]
             account_name = user["full_name"]
+
+        connection.commit()
 
         return {
             "message": "Google login successful",
@@ -375,7 +585,9 @@ def google_login(data: GoogleLoginData):
         connection.close()
 
 
+# =====================================================
 # FORGOT PASSWORD - SEND OTP
+# =====================================================
 
 @app.post("/api/forgot-password")
 def forgot_password(data: ForgotPasswordData):
@@ -383,12 +595,19 @@ def forgot_password(data: ForgotPasswordData):
     email = data.email.strip().lower()
 
     if not validate_email(email):
-        raise HTTPException(400, "Enter a valid email address")
+        raise HTTPException(
+            400,
+            "Enter a valid email address"
+        )
 
     connection = get_connection()
-    cursor = connection.cursor(dictionary=True)
+
+    cursor = connection.cursor(
+        cursor_factory=RealDictCursor
+    )
 
     try:
+
         cursor.execute(
             "SELECT user_id FROM users WHERE email = %s",
             (email,)
@@ -398,7 +617,10 @@ def forgot_password(data: ForgotPasswordData):
 
         if not user:
             return {
-                "message": "If this email is registered, a verification code will be sent."
+                "message": (
+                    "If this email is registered, "
+                    "a verification code will be sent."
+                )
             }
 
         user_id = user["user_id"]
@@ -407,11 +629,12 @@ def forgot_password(data: ForgotPasswordData):
             SELECT otp_id
             FROM password_reset_otps
             WHERE user_id = %s
-              AND created_at >= NOW() - INTERVAL 1 MINUTE
+              AND created_at >= NOW() - INTERVAL '1 minute'
             LIMIT 1
         """, (user_id,))
 
         if cursor.fetchone():
+
             raise HTTPException(
                 429,
                 "Please wait one minute before requesting another OTP"
@@ -420,26 +643,43 @@ def forgot_password(data: ForgotPasswordData):
         cursor.execute("""
             UPDATE password_reset_otps
             SET used = TRUE
-            WHERE user_id = %s AND used = FALSE
+            WHERE user_id = %s
+              AND used = FALSE
         """, (user_id,))
 
-        otp = str(secrets.randbelow(900000) + 100000)
+        otp = str(
+            secrets.randbelow(900000) + 100000
+        )
+
         otp_hash = password_hash.hash(otp)
-        expires_at = datetime.now() + timedelta(minutes=10)
+
+        expires_at = (
+            datetime.now() + timedelta(minutes=10)
+        )
 
         cursor.execute("""
-            INSERT INTO password_reset_otps
-                (user_id, otp_hash, expires_at)
+            INSERT INTO password_reset_otps (
+                user_id,
+                otp_hash,
+                expires_at
+            )
             VALUES (%s, %s, %s)
-        """, (user_id, otp_hash, expires_at))
+            RETURNING otp_id
+        """, (
+            user_id,
+            otp_hash,
+            expires_at
+        ))
 
-        otp_id = cursor.lastrowid
+        otp_id = cursor.fetchone()["otp_id"]
+
         connection.commit()
 
         try:
             send_otp_email(email, otp)
 
         except Exception:
+
             cursor.execute("""
                 UPDATE password_reset_otps
                 SET used = TRUE
@@ -454,7 +694,10 @@ def forgot_password(data: ForgotPasswordData):
             )
 
         return {
-            "message": "If this email is registered, a verification code will be sent."
+            "message": (
+                "If this email is registered, "
+                "a verification code will be sent."
+            )
         }
 
     except Exception:
@@ -466,7 +709,9 @@ def forgot_password(data: ForgotPasswordData):
         connection.close()
 
 
+# =====================================================
 # VERIFY OTP
+# =====================================================
 
 @app.post("/api/verify-otp")
 def verify_otp(data: VerifyOTPData):
@@ -474,15 +719,25 @@ def verify_otp(data: VerifyOTPData):
     email = data.email.strip().lower()
 
     if not validate_email(email):
-        raise HTTPException(400, "Enter a valid email address")
+        raise HTTPException(
+            400,
+            "Enter a valid email address"
+        )
 
     if not data.otp.isdigit():
-        raise HTTPException(400, "Enter a valid 6-digit OTP")
+        raise HTTPException(
+            400,
+            "Enter a valid 6-digit OTP"
+        )
 
     connection = get_connection()
-    cursor = connection.cursor(dictionary=True)
+
+    cursor = connection.cursor(
+        cursor_factory=RealDictCursor
+    )
 
     try:
+
         cursor.execute("""
             SELECT
                 o.otp_id,
@@ -497,15 +752,19 @@ def verify_otp(data: VerifyOTPData):
             WHERE u.email = %s
             ORDER BY o.otp_id DESC
             LIMIT 1
-            FOR UPDATE
+            FOR UPDATE OF o
         """, (email,))
 
         record = cursor.fetchone()
 
         if not record or record["used"]:
-            raise HTTPException(400, "Invalid or expired OTP")
+            raise HTTPException(
+                400,
+                "Invalid or expired OTP"
+            )
 
         if record["expires_at"] <= datetime.now():
+
             cursor.execute("""
                 UPDATE password_reset_otps
                 SET used = TRUE
@@ -513,9 +772,14 @@ def verify_otp(data: VerifyOTPData):
             """, (record["otp_id"],))
 
             connection.commit()
-            raise HTTPException(400, "OTP has expired. Request a new OTP")
+
+            raise HTTPException(
+                400,
+                "OTP has expired. Request a new OTP"
+            )
 
         if record["attempts"] >= 5:
+
             cursor.execute("""
                 UPDATE password_reset_otps
                 SET used = TRUE
@@ -523,9 +787,16 @@ def verify_otp(data: VerifyOTPData):
             """, (record["otp_id"],))
 
             connection.commit()
-            raise HTTPException(429, "Too many attempts. Request a new OTP")
 
-        if not password_hash.verify(data.otp, record["otp_hash"]):
+            raise HTTPException(
+                429,
+                "Too many attempts. Request a new OTP"
+            )
+
+        if not password_hash.verify(
+            data.otp,
+            record["otp_hash"]
+        ):
 
             cursor.execute("""
                 UPDATE password_reset_otps
@@ -538,7 +809,11 @@ def verify_otp(data: VerifyOTPData):
             """, (record["otp_id"],))
 
             connection.commit()
-            raise HTTPException(400, "Incorrect OTP")
+
+            raise HTTPException(
+                400,
+                "Incorrect OTP"
+            )
 
         cursor.execute("""
             UPDATE password_reset_otps
@@ -552,7 +827,10 @@ def verify_otp(data: VerifyOTPData):
             {
                 "user_id": record["user_id"],
                 "purpose": "password_reset",
-                "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
+                "exp": (
+                    datetime.now(timezone.utc)
+                    + timedelta(minutes=10)
+                )
             },
             SECRET_KEY,
             algorithm=ALGORITHM
@@ -564,8 +842,7 @@ def verify_otp(data: VerifyOTPData):
         }
 
     except Exception:
-        if connection.is_connected():
-            connection.rollback()
+        connection.rollback()
         raise
 
     finally:
@@ -573,7 +850,9 @@ def verify_otp(data: VerifyOTPData):
         connection.close()
 
 
+# =====================================================
 # RESET PASSWORD
+# =====================================================
 
 @app.post("/api/reset-password")
 def reset_password(data: ResetPasswordData):
@@ -581,6 +860,7 @@ def reset_password(data: ResetPasswordData):
     validate_password(data.new_password)
 
     try:
+
         payload = jwt.decode(
             data.reset_token,
             SECRET_KEY,
@@ -588,12 +868,18 @@ def reset_password(data: ResetPasswordData):
         )
 
         if payload.get("purpose") != "password_reset":
-            raise HTTPException(401, "Invalid password reset token")
+            raise HTTPException(
+                401,
+                "Invalid password reset token"
+            )
 
         user_id = payload.get("user_id")
 
         if not user_id:
-            raise HTTPException(401, "Invalid password reset token")
+            raise HTTPException(
+                401,
+                "Invalid password reset token"
+            )
 
     except HTTPException:
         raise
@@ -608,21 +894,33 @@ def reset_password(data: ResetPasswordData):
     cursor = connection.cursor()
 
     try:
-        new_hash = password_hash.hash(data.new_password)
+
+        new_hash = password_hash.hash(
+            data.new_password
+        )
 
         cursor.execute("""
             UPDATE users
             SET password_hash = %s
             WHERE user_id = %s
-        """, (new_hash, user_id))
+        """, (
+            new_hash,
+            user_id
+        ))
 
         if cursor.rowcount == 0:
-            raise HTTPException(404, "User not found")
+            raise HTTPException(
+                404,
+                "User not found"
+            )
 
         connection.commit()
 
         return {
-            "message": "Password reset successfully. Please login with your new password."
+            "message": (
+                "Password reset successfully. "
+                "Please login with your new password."
+            )
         }
 
     except Exception:
@@ -634,22 +932,35 @@ def reset_password(data: ResetPasswordData):
         connection.close()
 
 
+# =====================================================
 # HOME
+# =====================================================
 
 @app.get("/")
 def home():
-    return {"message": "SettlementGuard Backend Running!"}
+
+    return {
+        "message": "SettlementGuard Backend Running!"
+    }
 
 
+# =====================================================
 # GET USER TRADES
+# =====================================================
 
 @app.get("/api/trades")
-def get_trades(current_user: int = Depends(get_current_user)):
+def get_trades(
+    current_user: int = Depends(get_current_user)
+):
 
     connection = get_connection()
-    cursor = connection.cursor(dictionary=True)
+
+    cursor = connection.cursor(
+        cursor_factory=RealDictCursor
+    )
 
     try:
+
         cursor.execute("""
             SELECT *
             FROM trades
@@ -664,24 +975,40 @@ def get_trades(current_user: int = Depends(get_current_user)):
         connection.close()
 
 
+# =====================================================
 # USER DASHBOARD
+# =====================================================
 
 @app.get("/api/dashboard")
-def dashboard(current_user: int = Depends(get_current_user)):
+def dashboard(
+    current_user: int = Depends(get_current_user)
+):
 
     connection = get_connection()
-    cursor = connection.cursor(dictionary=True)
+
+    cursor = connection.cursor(
+        cursor_factory=RealDictCursor
+    )
 
     try:
+
         cursor.execute("""
             SELECT
                 COUNT(*) AS total,
-                COALESCE(SUM(trade_status = 'MATCHED'), 0) AS matched,
-                COALESCE(SUM(trade_status = 'MISMATCHED'), 0) AS mismatched,
-                COALESCE(SUM(
-                    payment_status = 'COMPLETED'
+
+                COUNT(*) FILTER (
+                    WHERE trade_status = 'MATCHED'
+                ) AS matched,
+
+                COUNT(*) FILTER (
+                    WHERE trade_status = 'MISMATCHED'
+                ) AS mismatched,
+
+                COUNT(*) FILTER (
+                    WHERE payment_status = 'COMPLETED'
                     AND share_transfer_status = 'COMPLETED'
-                ), 0) AS settled
+                ) AS settled
+
             FROM trades
             WHERE user_id = %s
         """, (current_user,))
@@ -693,7 +1020,9 @@ def dashboard(current_user: int = Depends(get_current_user)):
         connection.close()
 
 
+# =====================================================
 # ADD TRADE + EXACT MATCHING
+# =====================================================
 
 @app.post("/api/trades")
 def add_trade(
@@ -704,32 +1033,54 @@ def add_trade(
     reasons = []
 
     if data.buyer_quantity != data.seller_quantity:
+
         reasons.append(
             f"Quantity mismatch: Buyer {data.buyer_quantity}, "
             f"Seller {data.seller_quantity}"
         )
 
     if data.buyer_price != data.seller_price:
+
         reasons.append(
             f"Price mismatch: Buyer {data.buyer_price}, "
             f"Seller {data.seller_price}"
         )
 
-    status = "MISMATCHED" if reasons else "MATCHED"
-    mismatch_reason = "; ".join(reasons) if reasons else None
+    status = (
+        "MISMATCHED"
+        if reasons
+        else "MATCHED"
+    )
+
+    mismatch_reason = (
+        "; ".join(reasons)
+        if reasons
+        else None
+    )
 
     connection = get_connection()
     cursor = connection.cursor()
 
     try:
+
         cursor.execute("""
             INSERT INTO trades (
-                buyer_name, seller_name, stock_name,
-                buyer_quantity, seller_quantity,
-                buyer_price, seller_price,
-                trade_status, mismatch_reason, user_id
+                buyer_name,
+                seller_name,
+                stock_name,
+                buyer_quantity,
+                seller_quantity,
+                buyer_price,
+                seller_price,
+                trade_status,
+                mismatch_reason,
+                user_id
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (
+                %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s
+            )
+            RETURNING trade_id
         """, (
             data.buyer_name.strip(),
             data.seller_name.strip(),
@@ -743,7 +1094,7 @@ def add_trade(
             current_user
         ))
 
-        trade_id = cursor.lastrowid
+        trade_id = cursor.fetchone()[0]
 
         details = (
             f"Trade created: {status}. "
@@ -775,7 +1126,9 @@ def add_trade(
         connection.close()
 
 
+# =====================================================
 # SETTLE MATCHED TRADE
+# =====================================================
 
 @app.patch("/api/trades/{trade_id}/settle")
 def settle_trade(
@@ -787,6 +1140,7 @@ def settle_trade(
     cursor = connection.cursor()
 
     try:
+
         cursor.execute("""
             UPDATE trades
             SET payment_status = 'COMPLETED',
@@ -794,9 +1148,13 @@ def settle_trade(
             WHERE trade_id = %s
               AND user_id = %s
               AND trade_status = 'MATCHED'
-        """, (trade_id, current_user))
+        """, (
+            trade_id,
+            current_user
+        ))
 
         if not cursor.rowcount:
+
             raise HTTPException(
                 404,
                 "Matched trade not found in your account"
@@ -825,15 +1183,23 @@ def settle_trade(
         connection.close()
 
 
+# =====================================================
 # USER AUDIT LOGS
+# =====================================================
 
 @app.get("/api/audit-logs")
-def get_audit_logs(current_user: int = Depends(get_current_user)):
+def get_audit_logs(
+    current_user: int = Depends(get_current_user)
+):
 
     connection = get_connection()
-    cursor = connection.cursor(dictionary=True)
+
+    cursor = connection.cursor(
+        cursor_factory=RealDictCursor
+    )
 
     try:
+
         cursor.execute("""
             SELECT
                 al.log_id,
@@ -855,17 +1221,29 @@ def get_audit_logs(current_user: int = Depends(get_current_user)):
         connection.close()
 
 
+# =====================================================
 # USER PROFILE
+# =====================================================
 
 @app.get("/api/profile")
-def get_profile(current_user: int = Depends(get_current_user)):
+def get_profile(
+    current_user: int = Depends(get_current_user)
+):
 
     connection = get_connection()
-    cursor = connection.cursor(dictionary=True)
+
+    cursor = connection.cursor(
+        cursor_factory=RealDictCursor
+    )
 
     try:
+
         cursor.execute("""
-            SELECT user_id, full_name, email, created_at
+            SELECT
+                user_id,
+                full_name,
+                email,
+                created_at
             FROM users
             WHERE user_id = %s
         """, (current_user,))
@@ -873,7 +1251,11 @@ def get_profile(current_user: int = Depends(get_current_user)):
         user = cursor.fetchone()
 
         if not user:
-            raise HTTPException(404, "User profile not found")
+
+            raise HTTPException(
+                404,
+                "User profile not found"
+            )
 
         return user
 

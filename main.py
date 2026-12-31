@@ -1,20 +1,10 @@
-import mysql.connector
-import getpass
+from app import app
 
-def get_connection():
-    try:
-        password = getpass.getpass("Enter MySQL root password: ")
+if __name__ == "__main__":
+    import uvicorn
 
-        connection = mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password=password,
-            database="settlementguard"
-        )
-
-        print("MySQL Database Connected Successfully!")
-        return connection
-
-    except mysql.connector.Error as error:
-        print("Database Connection Failed:", error)
-        return None
+    uvicorn.run(
+        app,
+        host="0.0.0.0",
+        port=8000
+    )

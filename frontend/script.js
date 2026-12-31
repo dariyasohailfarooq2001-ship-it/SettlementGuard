@@ -1,14 +1,21 @@
 
+// ==========================================
 // SETTLEMENTGUARD API CONFIGURATION
-const API = "http://127.0.0.1:8001";
+// ==========================================
 
-// AUTHENTICATION HEADERS
+const API = window.API_BASE_URL ||
+    "https://settlementguard-1g5i.onrender.com";
+
+// ==========================================
+// AUTHENTICATION
+// ==========================================
+
 function getAuthHeaders() {
     const token = localStorage.getItem("access_token");
 
     if (!token) {
         window.location.href = "login.html";
-        return {};
+        throw new Error("Please login first.");
     }
 
     return {
@@ -17,65 +24,96 @@ function getAuthHeaders() {
     };
 }
 
+// ==========================================
 // LOGOUT
+// ==========================================
+
 function logout() {
     localStorage.removeItem("access_token");
     localStorage.removeItem("full_name");
     window.location.href = "login.html";
 }
 
+// ==========================================
 // COMMON API REQUEST
+// ==========================================
+
 async function apiRequest(url, options = {}) {
+    const headers = {
+        ...getAuthHeaders(),
+        ...(options.headers || {})
+    };
+
     const response = await fetch(url, {
         ...options,
-        headers: {
-            ...getAuthHeaders(),
-            ...(options.headers || {})
-        }
+        headers
     });
 
-    if (response.status === 401) {
+    if (response.status === 401 || response.status === 403) {
         logout();
         throw new Error("Session expired. Please login again.");
     }
 
+    const result = await response.json().catch(() => ({}));
+
     if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new Error(error.detail || "Something went wrong");
+        throw new Error(
+            result.detail || `Request failed: ${response.status}`
+        );
     }
 
-    return response.json();
+    return result;
 }
 
+// ==========================================
 // DASHBOARD STATISTICS
+// ==========================================
+
 async function loadDashboard() {
     try {
-        const data = await apiRequest(`${API}/api/dashboard`);
+        const trades = await apiRequest(`${API}/api/trades`);
 
-        document.getElementById("totalTrades").textContent =
-            data.total ?? 0;
+        if (!Array.isArray(trades)) {
+            throw new Error("Invalid trades response from server.");
+        }
 
-        document.getElementById("matchedTrades").textContent =
-            data.matched ?? 0;
+        const total = trades.length;
 
-        document.getElementById("mismatchedTrades").textContent =
-            data.mismatched ?? 0;
+        const matched = trades.filter(
+            trade => trade.trade_status === "MATCHED"
+        ).length;
 
-        document.getElementById("settledTrades").textContent =
-            data.settled ?? 0;
+        const mismatched = trades.filter(
+            trade => trade.trade_status === "MISMATCHED"
+        ).length;
+
+        const settled = trades.filter(
+            trade =>
+                trade.payment_status === "COMPLETED" &&
+                trade.share_transfer_status === "COMPLETED"
+        ).length;
+
+        document.getElementById("totalTrades").textContent = total;
+        document.getElementById("matchedTrades").textContent = matched;
+        document.getElementById("mismatchedTrades").textContent = mismatched;
+        document.getElementById("settledTrades").textContent = settled;
 
     } catch (error) {
-        console.error("Dashboard:", error.message);
+        console.error("Dashboard loading error:", error.message);
     }
 }
 
+// ==========================================
 // TRADES TABLE
+// ==========================================
+
 async function loadTrades() {
+    const table = document.getElementById("tradeTable");
+
+    if (!table) return;
+
     try {
         const trades = await apiRequest(`${API}/api/trades`);
-        const table = document.getElementById("tradeTable");
-
-        if (!table) return;
 
         table.innerHTML = "";
 
@@ -105,16 +143,18 @@ async function loadTrades() {
 
             const actionCell = row.insertCell();
 
-            if (
-                trade.payment_status === "COMPLETED" ||
-                trade.trade_status === "SETTLED"
-            ) {
+            const isSettled =
+                trade.payment_status === "COMPLETED" &&
+                trade.share_transfer_status === "COMPLETED";
+
+            if (isSettled) {
                 actionCell.textContent = "Settled";
 
             } else if (trade.trade_status === "MATCHED") {
                 const button = document.createElement("button");
 
                 button.textContent = "Settle";
+                button.type = "button";
 
                 button.addEventListener("click", () => {
                     settleTrade(trade.trade_id);
@@ -127,30 +167,30 @@ async function loadTrades() {
             }
         });
 
-        // Refresh charts
+        // Refresh charts if available
         if (typeof window.loadCharts === "function") {
             window.loadCharts();
         }
 
     } catch (error) {
-        console.error("Trades:", error.message);
+        console.error("Trades loading error:", error.message);
 
-        const table = document.getElementById("tradeTable");
-
-        if (table) {
-            table.innerHTML =
-                `<tr><td colspan="8">Unable to load trades. Please refresh.</td></tr>`;
-        }
+        table.innerHTML =
+            `<tr><td colspan="8">Unable to load trades. Please refresh.</td></tr>`;
     }
 }
 
+// ==========================================
 // AUDIT LOGS
+// ==========================================
+
 async function loadAuditLogs() {
+    const table = document.getElementById("auditTable");
+
+    if (!table) return;
+
     try {
         const logs = await apiRequest(`${API}/api/audit-logs`);
-        const table = document.getElementById("auditTable");
-
-        if (!table) return;
 
         table.innerHTML = "";
 
@@ -167,31 +207,32 @@ async function loadAuditLogs() {
                 ? new Date(log.created_at).toLocaleString("en-IN")
                 : "-";
 
-            [
+            const values = [
                 log.log_id,
                 log.trade_id,
                 log.action,
                 log.details || "-",
                 date
-            ].forEach(value => {
+            ];
+
+            values.forEach(value => {
                 const cell = row.insertCell();
                 cell.textContent = value ?? "-";
             });
         });
 
     } catch (error) {
-        console.error("Audit logs:", error.message);
+        console.error("Audit logs loading error:", error.message);
 
-        const table = document.getElementById("auditTable");
-
-        if (table) {
-            table.innerHTML =
-                `<tr><td colspan="5">Unable to load audit logs.</td></tr>`;
-        }
+        table.innerHTML =
+            `<tr><td colspan="5">Unable to load audit logs.</td></tr>`;
     }
 }
 
-// OPEN TRADE FORM
+// ==========================================
+// OPEN AND CLOSE TRADE FORM
+// ==========================================
+
 function openTradeForm() {
     const form = document.getElementById("tradeForm");
 
@@ -201,7 +242,6 @@ function openTradeForm() {
     }
 }
 
-// CLOSE TRADE FORM
 function closeTradeForm() {
     const form = document.getElementById("tradeForm");
 
@@ -210,7 +250,10 @@ function closeTradeForm() {
     }
 }
 
+// ==========================================
 // ADD NEW TRADE
+// ==========================================
+
 const newTradeForm = document.getElementById("newTradeForm");
 
 if (newTradeForm) {
@@ -221,10 +264,22 @@ if (newTradeForm) {
             buyer_name: document.getElementById("buyer").value.trim(),
             seller_name: document.getElementById("seller").value.trim(),
             stock_name: document.getElementById("stock").value.trim(),
-            buyer_quantity: Number(document.getElementById("buyerQty").value),
-            seller_quantity: Number(document.getElementById("sellerQty").value),
-            buyer_price: Number(document.getElementById("buyerPrice").value),
-            seller_price: Number(document.getElementById("sellerPrice").value)
+
+            buyer_quantity: Number(
+                document.getElementById("buyerQty").value
+            ),
+
+            seller_quantity: Number(
+                document.getElementById("sellerQty").value
+            ),
+
+            buyer_price: Number(
+                document.getElementById("buyerPrice").value
+            ),
+
+            seller_price: Number(
+                document.getElementById("sellerPrice").value
+            )
         };
 
         try {
@@ -233,7 +288,11 @@ if (newTradeForm) {
                 body: JSON.stringify(data)
             });
 
-            alert(`Trade added successfully! Status: ${result.status}`);
+            alert(
+                `Trade added successfully! Status: ${
+                    result.trade_status || result.status || "Saved"
+                }`
+            );
 
             this.reset();
             closeTradeForm();
@@ -245,12 +304,16 @@ if (newTradeForm) {
             ]);
 
         } catch (error) {
+            console.error("Add trade error:", error);
             alert(error.message);
         }
     });
 }
 
+// ==========================================
 // SETTLE TRADE
+// ==========================================
+
 async function settleTrade(id) {
     const confirmed = confirm(
         `Are you sure you want to settle Trade #${id}?`
@@ -266,11 +329,9 @@ async function settleTrade(id) {
             }
         );
 
-        if (result.success) {
-            alert("Settlement completed successfully!");
-        } else {
-            alert("Trade could not be settled.");
-        }
+        alert(
+            result.message || "Settlement request completed."
+        );
 
         await Promise.all([
             loadDashboard(),
@@ -279,11 +340,15 @@ async function settleTrade(id) {
         ]);
 
     } catch (error) {
+        console.error("Settlement error:", error);
         alert(error.message);
     }
 }
 
+// ==========================================
 // TRADE SEARCH
+// ==========================================
+
 const tradeSearch = document.getElementById("tradeSearch");
 
 if (tradeSearch) {
@@ -299,7 +364,10 @@ if (tradeSearch) {
     });
 }
 
+// ==========================================
 // INITIAL DASHBOARD LOAD
+// ==========================================
+
 if (localStorage.getItem("access_token")) {
     loadDashboard();
     loadTrades();

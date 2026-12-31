@@ -1,4 +1,4 @@
- 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,36 +6,71 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>My Profile | SettlementGuard</title>
     <link rel="stylesheet" href="style.css">
-</head>
-<body>
-    <div class="dashboard-container">
-        <aside class="sidebar">
-            <h2>🛡️ SettlementGuard</h2>
-            <nav>
-                <a href="index.html">Dashboard</a>
-                <a href="profile.html" class="active">My Profile</a>
-            </nav>
-            <button onclick="logout()">Logout</button>
-        </aside>
-
-        <main class="main-content">
-            <h1>My Profile</h1>
-            <p>Account information</p>
-
-            <div class="profile-card">
-                <div class="profile-avatar">👤</div>
-                <div class="profile-info">
-                    <h2 id="profileName">Loading...</h2>
-                    <p id="profileEmail"></p>
-                    <p id="profileId"></p>
-                    <p id="profileDate"></p>
-                </div>
-            </div>
-        </main>
-    </div>
 
     <script>
-        const API = "http://127.0.0.1:8000";
+        window.API_BASE_URL =
+            "https://settlementguard-1g5i.onrender.com";
+    </script>
+</head>
+
+<body>
+
+    <aside class="sidebar">
+        <div class="brand">
+            <h2>🛡️ SettlementGuard</h2>
+            <small>TRADE. SETTLE. RECONCILE.</small>
+        </div>
+
+        <nav>
+            <a href="index.html">▦ Dashboard</a>
+            <a href="profile.html" class="active">👤 My Profile</a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <p>SettlementGuard</p>
+            <small>Secure • Reliable • Transparent</small>
+            <button class="logout-btn" onclick="logout()">↪ Logout</button>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="top-header">
+            <div>
+                <h1>My Profile</h1>
+                <p>View your account information</p>
+            </div>
+
+            <a href="index.html" class="user-link">
+                ← Back to Dashboard
+            </a>
+        </header>
+
+        <div class="profile-card">
+
+            <div class="profile-avatar">👤</div>
+
+            <div class="profile-info">
+                <h2 id="profileName">Loading...</h2>
+                <p id="profileEmail">Loading email...</p>
+                <p id="profileId">User ID: Loading...</p>
+                <p id="profileDate">Joined: Loading...</p>
+            </div>
+
+            <p id="profileMessage"
+               style="margin-top:20px;color:#22c8f2;">
+            </p>
+
+        </div>
+
+        <footer class="dashboard-footer">
+            SettlementGuard © 2026 | Financial Trade Management System
+        </footer>
+
+    </main>
+
+    <script>
+        const API = window.API_BASE_URL;
         const token = localStorage.getItem("access_token");
 
         function logout() {
@@ -45,6 +80,7 @@
         }
 
         async function loadProfile() {
+
             if (!token) {
                 window.location.href = "login.html";
                 return;
@@ -52,30 +88,55 @@
 
             try {
                 const response = await fetch(`${API}/api/profile`, {
+                    method: "GET",
                     headers: {
-                        "Authorization": `Bearer ${token}`
+                        "Authorization": `Bearer ${token}`,
+                        "Content-Type": "application/json"
                     }
                 });
 
+                if (response.status === 401 ||
+                    response.status === 403) {
+                    logout();
+                    return;
+                }
+
                 if (!response.ok) {
-                    if (response.status === 401) logout();
-                    throw new Error("Unable to load profile");
+                    throw new Error("Unable to load profile.");
                 }
 
                 const user = await response.json();
 
-                document.getElementById("profileName").textContent = user.full_name;
-                document.getElementById("profileEmail").textContent = user.email;
-                document.getElementById("profileId").textContent = `User ID: ${user.user_id}`;
+                document.getElementById("profileName").textContent =
+                    user.full_name || "Not available";
+
+                document.getElementById("profileEmail").textContent =
+                    user.email || "Email not available";
+
+                document.getElementById("profileId").textContent =
+                    `User ID: ${user.user_id ?? "Not available"}`;
+
                 document.getElementById("profileDate").textContent =
-                    `Joined: ${new Date(user.created_at).toLocaleDateString()}`;
+                    user.created_at
+                        ? `Joined: ${new Date(user.created_at).toLocaleDateString("en-IN")}`
+                        : "Joined: Not available";
+
+                document.getElementById("profileMessage").textContent =
+                    "Your account information is loaded successfully.";
 
             } catch (error) {
-                document.getElementById("profileName").textContent = error.message;
+                console.error("Profile loading error:", error);
+
+                document.getElementById("profileName").textContent =
+                    "Profile unavailable";
+
+                document.getElementById("profileMessage").textContent =
+                    error.message;
             }
         }
 
         loadProfile();
     </script>
+
 </body>
 </html>

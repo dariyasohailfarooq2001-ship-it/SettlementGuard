@@ -1,13 +1,76 @@
 
-const API = "http://127.0.0.1:8001";
+const API = window.API_BASE_URL ||
+    "https://settlementguard-1g5i.onrender.com";
 
 let resetToken = "";
 let resetEmail = "";
 
 const message = document.getElementById("authMessage");
 
-// Hide all forms
+
+// =====================================================
+// MESSAGE HANDLING
+// =====================================================
+
+function showMessage(text, isError = false) {
+    if (message) {
+        message.textContent = text;
+        message.style.color = isError ? "#dc2626" : "#0891b2";
+    }
+}
+
+
+// =====================================================
+// API REQUEST
+// =====================================================
+
+async function apiRequest(endpoint, data) {
+
+    let response;
+
+    try {
+        response = await fetch(`${API}${endpoint}`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(data)
+        });
+
+    } catch (error) {
+        throw new Error(
+            "Unable to connect to server. Please try again."
+        );
+    }
+
+    let result;
+
+    try {
+        result = await response.json();
+    } catch {
+        throw new Error(
+            "Server response invalid. Please try again."
+        );
+    }
+
+    if (!response.ok) {
+        throw new Error(
+            result.detail ||
+            result.message ||
+            "Request failed"
+        );
+    }
+
+    return result;
+}
+
+
+// =====================================================
+// FORM VISIBILITY
+// =====================================================
+
 function hideAllForms() {
+
     [
         "loginForm",
         "signupForm",
@@ -15,298 +78,414 @@ function hideAllForms() {
         "verifyOtpForm",
         "resetPasswordForm"
     ].forEach(id => {
-        document.getElementById(id).style.display = "none";
+
+        const form = document.getElementById(id);
+
+        if (form) {
+            form.style.display = "none";
+        }
     });
 
-    const googleSection = document.getElementById("googleLoginSection");
+    const googleSection =
+        document.getElementById("googleLoginSection");
+
     if (googleSection) {
         googleSection.style.display = "none";
     }
 }
 
-// Login screen
+
 function showLogin() {
+
     hideAllForms();
 
-    document.getElementById("loginForm").style.display = "block";
-    document.getElementById("authTabs").style.display = "flex";
+    const loginForm = document.getElementById("loginForm");
+    const authTabs = document.getElementById("authTabs");
+    const loginTab = document.getElementById("loginTab");
+    const signupTab = document.getElementById("signupTab");
+    const googleSection =
+        document.getElementById("googleLoginSection");
 
-    document.getElementById("loginTab").classList.add("active");
-    document.getElementById("signupTab").classList.remove("active");
+    if (loginForm) loginForm.style.display = "block";
+    if (authTabs) authTabs.style.display = "flex";
 
-    const googleSection = document.getElementById("googleLoginSection");
+    if (loginTab) loginTab.classList.add("active");
+    if (signupTab) signupTab.classList.remove("active");
+
     if (googleSection) {
         googleSection.style.display = "block";
     }
 
-    message.textContent = "";
+    showMessage("");
 }
 
-// Signup screen
+
 function showSignup() {
+
     hideAllForms();
 
-    document.getElementById("signupForm").style.display = "block";
-    document.getElementById("authTabs").style.display = "flex";
+    const signupForm = document.getElementById("signupForm");
+    const authTabs = document.getElementById("authTabs");
+    const signupTab = document.getElementById("signupTab");
+    const loginTab = document.getElementById("loginTab");
 
-    document.getElementById("signupTab").classList.add("active");
-    document.getElementById("loginTab").classList.remove("active");
+    if (signupForm) signupForm.style.display = "block";
+    if (authTabs) authTabs.style.display = "flex";
 
-    message.textContent = "";
+    if (signupTab) signupTab.classList.add("active");
+    if (loginTab) loginTab.classList.remove("active");
+
+    showMessage("");
 }
 
-// Forgot password screen
+
 function showForgotPassword() {
+
     hideAllForms();
 
-    document.getElementById("forgotEmailForm").style.display = "block";
-    document.getElementById("authTabs").style.display = "none";
+    const forgotForm =
+        document.getElementById("forgotEmailForm");
 
-    message.textContent = "";
+    const authTabs =
+        document.getElementById("authTabs");
+
+    if (forgotForm) forgotForm.style.display = "block";
+    if (authTabs) authTabs.style.display = "none";
+
+    showMessage("");
 }
 
-// Signup
-document.getElementById("signupForm").addEventListener("submit", async function(event) {
-    event.preventDefault();
 
-    message.textContent = "Creating account...";
+// =====================================================
+// SAVE LOGIN DETAILS
+// =====================================================
 
-    const data = {
-        full_name: document.getElementById("signupName").value.trim(),
-        email: document.getElementById("signupEmail").value.trim(),
-        password: document.getElementById("signupPassword").value
-    };
+function saveLogin(result) {
 
-    try {
-        const response = await fetch(`${API}/api/signup`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(data)
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(result.detail || "Signup failed");
-        }
-
-        localStorage.setItem("access_token", result.access_token);
-
-        if (result.full_name) {
-            localStorage.setItem("full_name", result.full_name);
-        }
-
-        message.textContent = "Account created successfully! Redirecting...";
-        window.location.href = "index.html";
-
-    } catch (error) {
-        message.textContent = error.message;
+    if (!result.access_token) {
+        throw new Error(
+            "Access token was not returned by server."
+        );
     }
-});
 
-// Normal Login
-document.getElementById("loginForm").addEventListener("submit", async function(event) {
-    event.preventDefault();
+    localStorage.setItem(
+        "access_token",
+        result.access_token
+    );
 
-    message.textContent = "Logging in...";
-
-    const data = {
-        email: document.getElementById("loginEmail").value.trim(),
-        password: document.getElementById("loginPassword").value
-    };
-
-    try {
-        const response = await fetch(`${API}/api/login`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(data)
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(result.detail || "Login failed");
-        }
-
-        localStorage.setItem("access_token", result.access_token);
-        localStorage.setItem("full_name", result.full_name);
-
-        message.textContent = "Login successful! Redirecting...";
-        window.location.href = "index.html";
-
-    } catch (error) {
-        message.textContent = error.message;
+    if (result.full_name) {
+        localStorage.setItem(
+            "full_name",
+            result.full_name
+        );
     }
-});
+}
 
-// GOOGLE LOGIN
-// Google Identity Services calls this function after user selects account.
+
+// =====================================================
+// SIGNUP
+// =====================================================
+
+const signupForm =
+    document.getElementById("signupForm");
+
+if (signupForm) {
+
+    signupForm.addEventListener("submit", async function(event) {
+
+        event.preventDefault();
+
+        showMessage("Creating account...");
+
+        const data = {
+            full_name: document.getElementById("signupName").value.trim(),
+            email: document.getElementById("signupEmail").value.trim(),
+            password: document.getElementById("signupPassword").value
+        };
+
+        try {
+
+            const result = await apiRequest(
+                "/api/signup",
+                data
+            );
+
+            saveLogin(result);
+
+            showMessage(
+                "Account created successfully! Redirecting..."
+            );
+
+            window.location.href = "index.html";
+
+        } catch (error) {
+
+            showMessage(error.message, true);
+
+        }
+    });
+}
+
+
+// =====================================================
+// NORMAL LOGIN
+// =====================================================
+
+const loginForm =
+    document.getElementById("loginForm");
+
+if (loginForm) {
+
+    loginForm.addEventListener("submit", async function(event) {
+
+        event.preventDefault();
+
+        showMessage("Logging in...");
+
+        const data = {
+            email: document.getElementById("loginEmail").value.trim(),
+            password: document.getElementById("loginPassword").value
+        };
+
+        try {
+
+            const result = await apiRequest(
+                "/api/login",
+                data
+            );
+
+            saveLogin(result);
+
+            showMessage(
+                "Login successful! Redirecting..."
+            );
+
+            window.location.href = "index.html";
+
+        } catch (error) {
+
+            showMessage(error.message, true);
+
+        }
+    });
+}
+
+
+// =====================================================
+// GOOGLE SIGN-IN
+// =====================================================
+
 async function handleGoogleCredential(response) {
 
     if (!response || !response.credential) {
-        message.textContent = "Google authentication failed. Please try again.";
+
+        showMessage(
+            "Google authentication failed.",
+            true
+        );
+
         return;
     }
 
-    message.textContent = "Verifying Google account...";
+    showMessage("Verifying Google account...");
 
     try {
-        const apiResponse = await fetch(`${API}/api/google-login`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
+
+        const result = await apiRequest(
+            "/api/google-login",
+            {
                 credential: response.credential
-            })
-        });
+            }
+        );
 
-        const result = await apiResponse.json();
+        saveLogin(result);
 
-        if (!apiResponse.ok) {
-            throw new Error(result.detail || "Google login failed");
-        }
-
-        if (!result.access_token) {
-            throw new Error("Access token was not returned by the server");
-        }
-
-        localStorage.setItem("access_token", result.access_token);
-
-        if (result.full_name) {
-            localStorage.setItem("full_name", result.full_name);
-        }
-
-        message.textContent = "Google login successful! Redirecting...";
+        showMessage(
+            "Google login successful! Redirecting..."
+        );
 
         window.location.href = "index.html";
 
     } catch (error) {
-        console.error("Google login error:", error);
-        message.textContent = error.message;
+
+        console.error(
+            "Google login error:",
+            error
+        );
+
+        showMessage(error.message, true);
+
     }
 }
 
-// Make callback globally available to Google Identity Services.
 window.handleGoogleCredential = handleGoogleCredential;
 
 
-// FORGOT PASSWORD - STEP 1: SEND OTP
-document.getElementById("forgotEmailForm").addEventListener("submit", async function(event) {
-    event.preventDefault();
+// =====================================================
+// FORGOT PASSWORD - SEND OTP
+// =====================================================
 
-    resetEmail = document.getElementById("forgotEmail").value.trim();
+const forgotEmailForm =
+    document.getElementById("forgotEmailForm");
 
-    message.textContent = "Sending OTP...";
+if (forgotEmailForm) {
 
-    try {
-        const response = await fetch(`${API}/api/forgot-password`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email: resetEmail })
-        });
+    forgotEmailForm.addEventListener("submit", async function(event) {
 
-        const result = await response.json();
+        event.preventDefault();
 
-        if (!response.ok) {
-            throw new Error(result.detail || "Unable to send OTP");
+        resetEmail =
+            document.getElementById("forgotEmail").value.trim();
+
+        showMessage("Sending OTP...");
+
+        try {
+
+            const result = await apiRequest(
+                "/api/forgot-password",
+                {
+                    email: resetEmail
+                }
+            );
+
+            hideAllForms();
+
+            const verifyForm =
+                document.getElementById("verifyOtpForm");
+
+            if (verifyForm) {
+                verifyForm.style.display = "block";
+            }
+
+            showMessage(
+                result.message ||
+                "OTP sent. Check your email."
+            );
+
+        } catch (error) {
+
+            showMessage(error.message, true);
+
+        }
+    });
+}
+
+
+// =====================================================
+// VERIFY OTP
+// =====================================================
+
+const verifyOtpForm =
+    document.getElementById("verifyOtpForm");
+
+if (verifyOtpForm) {
+
+    verifyOtpForm.addEventListener("submit", async function(event) {
+
+        event.preventDefault();
+
+        const otp =
+            document.getElementById("otpInput").value.trim();
+
+        showMessage("Verifying OTP...");
+
+        try {
+
+            const result = await apiRequest(
+                "/api/verify-otp",
+                {
+                    email: resetEmail,
+                    otp: otp
+                }
+            );
+
+            if (!result.reset_token) {
+                throw new Error(
+                    "Reset token was not returned by server."
+                );
+            }
+
+            resetToken = result.reset_token;
+
+            hideAllForms();
+
+            const resetForm =
+                document.getElementById("resetPasswordForm");
+
+            if (resetForm) {
+                resetForm.style.display = "block";
+            }
+
+            showMessage(
+                "OTP verified! Create your new password."
+            );
+
+        } catch (error) {
+
+            showMessage(error.message, true);
+
+        }
+    });
+}
+
+
+// =====================================================
+// RESET PASSWORD
+// =====================================================
+
+const resetPasswordForm =
+    document.getElementById("resetPasswordForm");
+
+if (resetPasswordForm) {
+
+    resetPasswordForm.addEventListener("submit", async function(event) {
+
+        event.preventDefault();
+
+        const newPassword =
+            document.getElementById("newPassword").value;
+
+        const confirmPassword =
+            document.getElementById("confirmPassword").value;
+
+        if (newPassword !== confirmPassword) {
+
+            showMessage(
+                "Passwords do not match!",
+                true
+            );
+
+            return;
         }
 
-        hideAllForms();
+        showMessage("Updating password...");
 
-        document.getElementById("verifyOtpForm").style.display = "block";
+        try {
 
-        message.textContent = result.message || "OTP sent. Check your email.";
+            const result = await apiRequest(
+                "/api/reset-password",
+                {
+                    reset_token: resetToken,
+                    new_password: newPassword
+                }
+            );
 
-    } catch (error) {
-        message.textContent = error.message;
-    }
-});
+            resetToken = "";
+            resetEmail = "";
 
+            resetPasswordForm.reset();
 
-// FORGOT PASSWORD - STEP 2: VERIFY OTP
-document.getElementById("verifyOtpForm").addEventListener("submit", async function(event) {
-    event.preventDefault();
+            showMessage(
+                result.message ||
+                "Password reset successful! Please login."
+            );
 
-    const otp = document.getElementById("otpInput").value.trim();
+            setTimeout(showLogin, 2500);
 
-    message.textContent = "Verifying OTP...";
+        } catch (error) {
 
-    try {
-        const response = await fetch(`${API}/api/verify-otp`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                email: resetEmail,
-                otp: otp
-            })
-        });
+            showMessage(error.message, true);
 
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(result.detail || "OTP verification failed");
         }
-
-        if (!result.reset_token) {
-            throw new Error("Reset token was not returned by the server");
-        }
-
-        resetToken = result.reset_token;
-
-        hideAllForms();
-
-        document.getElementById("resetPasswordForm").style.display = "block";
-
-        message.textContent = "OTP verified! Create your new password.";
-
-    } catch (error) {
-        message.textContent = error.message;
-    }
-});
-
-
-// FORGOT PASSWORD - STEP 3: RESET PASSWORD
-document.getElementById("resetPasswordForm").addEventListener("submit", async function(event) {
-    event.preventDefault();
-
-    const newPassword = document.getElementById("newPassword").value;
-    const confirmPassword = document.getElementById("confirmPassword").value;
-
-    if (newPassword !== confirmPassword) {
-        message.textContent = "Passwords do not match!";
-        return;
-    }
-
-    message.textContent = "Updating password...";
-
-    try {
-        const response = await fetch(`${API}/api/reset-password`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                reset_token: resetToken,
-                new_password: newPassword
-            })
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(result.detail || "Password reset failed");
-        }
-
-        resetToken = "";
-
-        document.getElementById("resetPasswordForm").reset();
-
-        message.textContent = result.message || "Password reset successful! Please login.";
-
-        setTimeout(() => {
-            showLogin();
-        }, 2500);
-
-    } catch (error) {
-        message.textContent = error.message;
-    }
-});
+    });
+}
